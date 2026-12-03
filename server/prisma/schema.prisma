@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  name          String
+  passwordHash  String
+  createdAt     DateTime      @default(now())
+  decks         Deck[]
+  studyResults  StudyResult[]
+  hostedQuizzes QuizSession[]
+  quizPlayers   QuizPlayer[]
+}
+
+model Deck {
+  id          String        @id @default(cuid())
+  ownerId     String
+  owner       User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String        @default("")
+  isPublic    Boolean       @default(false)
+  shareId     String        @unique
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  cards       Card[]
+  quizzes     QuizSession[]
+
+  @@index([ownerId])
+}
+
+model Card {
+  id           String        @id @default(cuid())
+  deckId       String
+  deck         Deck          @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  question     String
+  answer       String
+  distractors  String[]      @default([])
+  position     Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  studyResults StudyResult[]
+
+  @@index([deckId, position])
+}
+
+model StudyResult {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cardId    String
+  card      Card     @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  known     Boolean
+  createdAt DateTime @default(now())
+
+  @@index([userId, cardId, createdAt])
+}
+
+enum QuizStatus {
+  LOBBY
+  ACTIVE
+  FINISHED
+  ABANDONED
+}
+
+model QuizSession {
+  id         String       @id @default(cuid())
+  code       String
+  deckId     String?
+  deck       Deck?        @relation(fields: [deckId], references: [id], onDelete: SetNull)
+  deckTitle  String
+  hostId     String
+  host       User         @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  status     QuizStatus   @default(LOBBY)
+  totalCards Int
+  createdAt  DateTime     @default(now())
+  startedAt  DateTime?
+  endedAt    DateTime?
+  players    QuizPlayer[]
+
+  @@index([code])
+}
+
+model QuizPlayer {
+  id           String      @id @default(cuid())
+  sessionId    String
+  session      QuizSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score        Int
+  correctCount Int
+  rank         Int
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+}
