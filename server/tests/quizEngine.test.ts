@@ -222,8 +222,8 @@ describe("quiz room", () => {
     room.disconnect("host");
     expect(room.hostId).toBe("p2");
     expect(room.start("p2")).toEqual({ ok: true });
-    room.connect("host", "Hana");
-    expect(room.hostId).toBe("p2");
+    room.disconnect("p2");
+    expect(room.hostId).toBe("p3");
   });
 
   it("gives host controls back to the room creator when they return", () => {
