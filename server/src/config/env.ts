@@ -20,4 +20,6 @@ if (!parsed.success) {
 export const env = parsed.data;
 export const isProduction = env.NODE_ENV === "production";
 export const isTest = env.NODE_ENV === "test";
-export const clientOrigins = env.CLIENT_URL.split(",").map((origin) => origin.trim());
+export const clientOrigins = env.CLIENT_URL.split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter((origin) => origin.length > 0);
