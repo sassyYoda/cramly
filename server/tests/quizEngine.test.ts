@@ -226,6 +226,18 @@ describe("quiz room", () => {
     expect(room.hostId).toBe("p2");
   });
 
+  it("gives host controls back to the room creator when they return", () => {
+    const { room } = makeRoom();
+    room.connect("host", "Hana");
+    room.connect("p2", "Pat");
+    room.start("host");
+    room.disconnect("host");
+    expect(room.state().hostId).toBe("p2");
+    room.connect("host", "Hana");
+    expect(room.state().hostId).toBe("host");
+    expect(room.state().players.find((player) => player.userId === "host")?.connected).toBe(true);
+  });
+
   it("lets only the host remove a player, and keeps them out", () => {
     const { room } = makeRoom();
     room.connect("host", "Hana");

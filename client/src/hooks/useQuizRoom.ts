@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { clearActiveRoom, saveActiveRoom } from "@/lib/activeRoom";
 import { clearGuestPass } from "@/lib/guest";
 import { createQuizSocket, type QuizSocket } from "@/lib/socket";
 import type { ActionResult, RoomState } from "@/lib/types";
@@ -30,6 +31,11 @@ export function useQuizRoom(code: string, guestToken: string | null) {
         indexRef.current = next.index;
         setMyChoice(null);
       }
+      if (next.phase === "finished") {
+        clearActiveRoom(code);
+      } else {
+        saveActiveRoom(code);
+      }
       setClockOffset(next.serverNow - Date.now());
       setState(next);
     };
@@ -38,6 +44,7 @@ export function useQuizRoom(code: string, guestToken: string | null) {
       setConnected(true);
       socket.emit("room:join", { code }, (response) => {
         if (!response.ok || !response.state) {
+          clearActiveRoom(code);
           setStatus("error");
           setError(response.error ?? "Could not join this room");
           return;
@@ -66,6 +73,7 @@ export function useQuizRoom(code: string, guestToken: string | null) {
     });
     socket.on("room:kicked", () => {
       clearGuestPass(code);
+      clearActiveRoom(code);
       setStatus("error");
       setError("The host removed you from this room.");
       socket.disconnect();

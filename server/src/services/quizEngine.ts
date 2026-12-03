@@ -120,6 +120,7 @@ export class QuizRoom {
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private joinCounter = 0;
   private banned = new Set<string>();
+  private readonly ownerId: string;
   private callbacks: Pick<RoomOptions, "onChange" | "onStart" | "onFinish" | "onAbandon">;
 
   constructor(options: RoomOptions) {
@@ -127,6 +128,7 @@ export class QuizRoom {
     this.sessionId = options.sessionId;
     this.deckTitle = options.deckTitle;
     this.hostId = options.hostId;
+    this.ownerId = options.hostId;
     this.cards = options.cards;
     this.timeLimitMs = options.timeLimitMs;
     this.revealMs = options.revealMs ?? 5000;
@@ -345,6 +347,10 @@ export class QuizRoom {
   }
 
   private ensureHost(): void {
+    if (this.players.get(this.ownerId)?.connected) {
+      this.hostId = this.ownerId;
+      return;
+    }
     if (this.players.get(this.hostId)?.connected) {
       return;
     }
