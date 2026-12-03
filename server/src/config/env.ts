@@ -7,7 +7,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(16),
   CLIENT_URL: z.string().min(1).default("http://localhost:5173"),
-  ANTHROPIC_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  ANTHROPIC_MODEL: z.string().min(1).default("claude-haiku-5-5"),
 });
 
 const parsed = schema.safeParse(process.env);

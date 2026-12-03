@@ -3,7 +3,7 @@ import { afterAll, vi } from "vitest";
 const parse = vi.fn();
 
 vi.mock("../src/lib/anthropic.js", () => ({
-  getAnthropic: () => ({ beta: { messages: { parse } } }),
+  getAnthropic: () => ({ messages: { parse } }),
 }));
 
 vi.stubGlobal("__anthropicParse", parse);

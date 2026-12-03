@@ -23,7 +23,7 @@ describe("AI generation", () => {
       reply({
         title: "  Cell Biology  ",
         cards: [
-          { question: " What produces ATP? ", answer: " Mitochondria " },
+          { question: " Q: What  produces ATP? ", answer: " Answer: Mitochondria. " },
           { question: "what produces atp?", answer: "Duplicate" },
           { question: "", answer: "No question" },
           { question: "What stores genetic information?", answer: "DNA" },
@@ -42,7 +42,7 @@ describe("AI generation", () => {
     expect(await prisma.card.count()).toBe(0);
 
     const call = anthropicParse.mock.calls[0]![0];
-    expect(call.model).toBe("claude-opus-5-5");
+    expect(call.model).toBe("claude-haiku-5-5");
     expect(call.output_config.format.type).toBe("json_schema");
     expect(JSON.stringify(call.messages)).toContain("powerhouse of the cell");
     expect(JSON.stringify(call.messages)).toContain("exactly 5 cards");
@@ -86,7 +86,7 @@ describe("AI generation", () => {
     expect((await agent.post("/api/generate").send({ notes })).status).toBe(422);
 
     anthropicParse.mockResolvedValue(reply({ title: "T", cards: "nope" }));
-    expect((await agent.post("/api/generate").send({ notes })).status).toBe(503);
+    expect((await agent.post("/api/generate").send({ notes })).status).toBe(502);
 
     anthropicParse.mockRejectedValue(new Anthropic.RateLimitError(429, undefined, "slow down", new Headers()));
     expect((await agent.post("/api/generate").send({ notes })).status).toBe(429);
