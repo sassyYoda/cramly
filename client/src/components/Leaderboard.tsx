@@ -1,4 +1,5 @@
-import { CrownIcon, WifiOffIcon } from "lucide-react";
+import { CrownIcon, UserXIcon, WifiOffIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { RoomPlayer } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -9,9 +10,10 @@ interface LeaderboardProps {
   showScores?: boolean;
   showGains?: boolean;
   answeredIds?: string[];
+  onKick?: (userId: string) => void;
 }
 
-export function Leaderboard({ players, meId, hostId, showScores = true, showGains = false, answeredIds }: LeaderboardProps) {
+export function Leaderboard({ players, meId, hostId, showScores = true, showGains = false, answeredIds, onKick }: LeaderboardProps) {
   return (
     <ol className="flex flex-col gap-1.5">
       {players.map((player) => {
@@ -54,6 +56,12 @@ export function Leaderboard({ players, meId, hostId, showScores = true, showGain
             )}
             {showGains && player.lastPoints > 0 && (
               <span className="text-sm font-medium text-emerald-700 tabular-nums">+{player.lastPoints}</span>
+            )}
+            {onKick && !isMe && (
+              <Button variant="ghost" size="sm" aria-label={`Remove ${player.name}`} onClick={() => onKick(player.userId)}>
+                <UserXIcon aria-hidden="true" />
+                Remove
+              </Button>
             )}
             {showScores && (
               <span className="w-16 text-right font-semibold tabular-nums">

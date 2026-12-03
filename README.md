@@ -5,7 +5,7 @@ Cramly turns a student's class notes into flashcard decks and lets friends quiz 
 - **Generate a deck from notes.** Paste notes or upload a `.txt`, `.md`, or `.pdf` file. Cramly returns question and answer cards you can edit or delete before saving.
 - **Manage decks by hand.** Create, rename, and delete decks. Add, edit, and remove cards. Keep a deck private or share it by link.
 - **Study solo.** Flip through a deck and mark each card known or missed. Missed cards come back later in the session and more often in later sessions.
-- **Host a live quiz room.** Share a six-character code. Everyone answers the same multiple-choice card against a timer, scores update after each card, and a final leaderboard closes the round.
+- **Host a live quiz room.** Share a six-character code or the QR code on the lobby screen. Players join with just a name, no account needed; hosting requires an account. Everyone answers the same multiple-choice card against a timer, scores update after each card, and a final leaderboard closes the round.
 - **See progress.** The dashboard shows decks studied, accuracy per deck, and past quiz results.
 
 ## Stack
@@ -81,7 +81,7 @@ The model is a small, inexpensive one on purpose, so consistent output depends o
 
 ## How live quizzes work
 
-The server owns the state of every room (`server/src/services/quizEngine.ts`). It releases one card at a time, runs the timer, accepts one answer per player, and scores a correct answer as 500 points plus up to 500 more for speed. It closes a card when time runs out or everyone connected has answered, reveals the answer with the leaderboard, and moves on. Players who join late start at the current card with zero points. A player who disconnects keeps their score and is restored on reconnect. If the host leaves, the next connected player becomes host. Results are saved when the round ends.
+The server owns the state of every room (`server/src/services/quizEngine.ts`). It releases one card at a time, runs the timer, accepts one answer per player, and scores a correct answer as 500 points plus up to 500 more for speed. It closes a card when time runs out or everyone connected has answered, reveals the answer with the leaderboard, and moves on. Players who join late start at the current card with zero points. A player who disconnects keeps their score and is restored on reconnect. If the host leaves, the next connected player becomes host. The host can remove a player from the lobby, and a removed player cannot rejoin that room. Guests get a short-lived pass tied to one room, and their names are saved with the results. Results are saved when the round ends.
 
 ## Tests
 

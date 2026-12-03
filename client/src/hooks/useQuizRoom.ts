@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { clearGuestPass } from "@/lib/guest";
 import { createQuizSocket, type QuizSocket } from "@/lib/socket";
 import type { ActionResult, RoomState } from "@/lib/types";
 
 type RoomStatus = "connecting" | "joined" | "error";
 
-export function useQuizRoom(code: string) {
+export function useQuizRoom(code: string, guestToken: string | null) {
   const [state, setState] = useState<RoomState | null>(null);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [myChoice, setMyChoice] = useState<number | null>(null);
+  const [meId, setMeId] = useState<string | undefined>(undefined);
   const [clockOffset, setClockOffset] = useState(0);
   const socketRef = useRef<QuizSocket | null>(null);
   const indexRef = useRef(-1);
 
   useEffect(() => {
-    const socket = createQuizSocket();
+    const socket = createQuizSocket(guestToken);
     socketRef.current = socket;
     indexRef.current = -1;
     setState(null);
@@ -42,6 +44,7 @@ export function useQuizRoom(code: string) {
         }
         apply(response.state);
         setMyChoice(response.you?.choice ?? null);
+        setMeId(response.you?.userId);
         setStatus("joined");
       });
     });
@@ -50,9 +53,22 @@ export function useQuizRoom(code: string) {
       setConnected(false);
       if (connectError.message === "unauthorized") {
         setStatus("error");
-        setError("Your session expired. Log in again to join this room.");
+        if (guestToken) {
+          clearGuestPass(code);
+        }
+        setError(
+          guestToken
+            ? "Your guest pass expired. Reload the page to join again."
+            : "Your session expired. Log in again to join this room.",
+        );
         socket.disconnect();
       }
+    });
+    socket.on("room:kicked", () => {
+      clearGuestPass(code);
+      setStatus("error");
+      setError("The host removed you from this room.");
+      socket.disconnect();
     });
     socket.on("room:state", apply);
 
@@ -61,7 +77,7 @@ export function useQuizRoom(code: string) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [code]);
+  }, [code, guestToken]);
 
   const report = useCallback((result: ActionResult) => {
     if (!result.ok) {
@@ -77,6 +93,13 @@ export function useQuizRoom(code: string) {
     socketRef.current?.emit("quiz:next", report);
   }, [report]);
 
+  const kick = useCallback(
+    (userId: string) => {
+      socketRef.current?.emit("room:kick", { userId }, report);
+    },
+    [report],
+  );
+
   const answer = useCallback((index: number, choice: number) => {
     setMyChoice(choice);
     socketRef.current?.emit("quiz:answer", { index, choice }, (result) => {
@@ -89,5 +112,5 @@ export function useQuizRoom(code: string) {
     });
   }, []);
 
-  return { state, status, error, connected, myChoice, clockOffset, start, next, answer };
+  return { state, status, error, connected, myChoice, meId, clockOffset, start, next, answer, kick };
 }

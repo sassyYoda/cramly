@@ -4,6 +4,7 @@ import type { ActionResult, JoinResponse, RoomState } from "@/lib/types";
 
 interface ServerEvents {
   "room:state": (state: RoomState) => void;
+  "room:kicked": () => void;
 }
 
 interface ClientEvents {
@@ -12,15 +13,20 @@ interface ClientEvents {
   "quiz:start": (ack: (response: ActionResult) => void) => void;
   "quiz:answer": (payload: { index: number; choice: number }, ack: (response: ActionResult) => void) => void;
   "quiz:next": (ack: (response: ActionResult) => void) => void;
+  "room:kick": (payload: { userId: string }, ack: (response: ActionResult) => void) => void;
 }
 
 export type QuizSocket = Socket<ServerEvents, ClientEvents>;
 
-export function createQuizSocket(): QuizSocket {
+export function createQuizSocket(guestToken: string | null): QuizSocket {
   const url = import.meta.env.VITE_SOCKET_URL || undefined;
   const options = {
     withCredentials: true,
     auth: (callback: (data: { token?: string }) => void) => {
+      if (guestToken) {
+        callback({ token: guestToken });
+        return;
+      }
       api
         .get<{ token: string }>("/auth/socket-token")
         .then(({ token }) => callback({ token }))

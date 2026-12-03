@@ -1,5 +1,6 @@
 import { BarChart3Icon, SparklesIcon, UsersIcon } from "lucide-react";
 import { Link } from "react-router-dom";
+import { JoinRoomForm } from "@/components/JoinRoomForm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/context/auth-context";
@@ -31,10 +32,6 @@ export function LandingPage() {
         <h1 className="max-w-2xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
           Turn your notes into flashcards, then quiz your friends.
         </h1>
-        <p className="max-w-xl text-lg text-muted-foreground text-balance">
-          Making flashcards is the slow part of studying, and studying alone is the easy part to skip. Cramly handles the
-          first and makes the second one social.
-        </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           {user ? (
             <Button size="lg" asChild>
@@ -50,6 +47,9 @@ export function LandingPage() {
               </Button>
             </>
           )}
+        </div>
+        <div className="w-full max-w-xs rounded-xl border bg-card p-4 text-left">
+          <JoinRoomForm label="Have a room code? Join a game" />
         </div>
       </section>
       <section aria-label="What Cramly does" className="grid gap-4 sm:grid-cols-3">

@@ -21,13 +21,13 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/shared/:shareId" element={<SharedDeckPage />} />
+        <Route path="/quiz/:code" element={<QuizRoomPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/generate" element={<GeneratePage />} />
           <Route path="/decks/:deckId" element={<DeckEditorPage />} />
           <Route path="/decks/:deckId/study" element={<StudyPage />} />
           <Route path="/quizzes" element={<QuizHistoryPage />} />
-          <Route path="/quiz/:code" element={<QuizRoomPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

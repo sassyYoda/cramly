@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "QuizPlayer" ADD COLUMN     "name" TEXT NOT NULL DEFAULT '',
+ALTER COLUMN "userId" DROP NOT NULL;

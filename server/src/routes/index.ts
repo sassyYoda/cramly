@@ -7,7 +7,7 @@ import * as quiz from "../controllers/quizController.js";
 import { getStats } from "../controllers/statsController.js";
 import * as study from "../controllers/studyController.js";
 import { requireAuth } from "../middleware/auth.js";
-import { authLimiter, generateLimiter } from "../middleware/rateLimit.js";
+import { authLimiter, generateLimiter, guestLimiter } from "../middleware/rateLimit.js";
 import { validateBody } from "../middleware/validate.js";
 import { generateRequestSchema } from "../schemas/ai.js";
 import { loginSchema, signupSchema } from "../schemas/auth.js";
@@ -18,7 +18,7 @@ import {
   updateCardSchema,
   updateDeckSchema,
 } from "../schemas/decks.js";
-import { createRoomSchema } from "../schemas/quiz.js";
+import { createRoomSchema, guestJoinSchema } from "../schemas/quiz.js";
 import { studyResultsSchema } from "../schemas/study.js";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
@@ -51,10 +51,10 @@ sharedRouter.get("/:shareId", decks.getSharedDeck);
 sharedRouter.post("/:shareId/copy", requireAuth, decks.copySharedDeck);
 
 const quizRouter = Router();
-quizRouter.use(requireAuth);
-quizRouter.post("/rooms", validateBody(createRoomSchema), quiz.createQuizRoom);
 quizRouter.get("/rooms/:code", quiz.getQuizRoom);
-quizRouter.get("/history", quiz.getQuizHistory);
+quizRouter.post("/rooms/:code/guest", guestLimiter, validateBody(guestJoinSchema), quiz.joinAsGuest);
+quizRouter.post("/rooms", requireAuth, validateBody(createRoomSchema), quiz.createQuizRoom);
+quizRouter.get("/history", requireAuth, quiz.getQuizHistory);
 
 export const apiRouter = Router();
 apiRouter.get("/health", (_req, res) => {

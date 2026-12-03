@@ -1,5 +1,7 @@
+import { randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
 import { badRequest, notFound } from "../lib/errors.js";
+import { GUEST_PREFIX, signGuestToken } from "../lib/jwt.js";
 import { prisma } from "../lib/prisma.js";
 import { shuffle } from "../lib/random.js";
 import { currentUserId } from "../middleware/auth.js";
@@ -57,6 +59,19 @@ export function getQuizRoom(req: Request, res: Response) {
     playerCount: state.players.length,
     totalCards: state.total,
   });
+}
+
+export function joinAsGuest(req: Request, res: Response) {
+  const room = getRoom(String(req.params.code ?? ""));
+  if (!room) {
+    throw notFound("No active room with that code");
+  }
+  if (room.phase === "finished") {
+    throw badRequest("This quiz has already ended");
+  }
+  const { name } = req.body as { name: string };
+  const guest = { guestId: `${GUEST_PREFIX}${randomBytes(9).toString("base64url")}`, name, code: room.code };
+  res.status(201).json({ token: signGuestToken(guest), guest: { id: guest.guestId, name } });
 }
 
 export async function getQuizHistory(req: Request, res: Response) {

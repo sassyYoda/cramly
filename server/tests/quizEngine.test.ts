@@ -226,6 +226,41 @@ describe("quiz room", () => {
     expect(room.hostId).toBe("p2");
   });
 
+  it("lets only the host remove a player, and keeps them out", () => {
+    const { room } = makeRoom();
+    room.connect("host", "Hana");
+    room.connect("p2", "Pat");
+    room.connect("p3", "Sam");
+    expect(room.kick("p2", "p3").ok).toBe(false);
+    expect(room.kick("host", "host").ok).toBe(false);
+    expect(room.kick("host", "nobody").ok).toBe(false);
+    expect(room.kick("host", "p3")).toEqual({ ok: true });
+    expect(room.state().players.map((player) => player.userId)).toEqual(["host", "p2"]);
+    expect(room.connect("p3", "Sam")).toEqual({ ok: false, error: "The host removed you from this room" });
+  });
+
+  it("closes the question when the last player still thinking is removed", () => {
+    const { room } = makeRoom();
+    room.connect("host", "Hana");
+    room.connect("p2", "Pat");
+    room.connect("p3", "Sam");
+    room.start("host");
+    room.answer("host", 0, 0);
+    room.answer("p2", 0, 1);
+    room.kick("host", "p3");
+    expect(room.phase).toBe("reveal");
+    expect(room.leaderboard()).toHaveLength(2);
+  });
+
+  it("keeps display names distinct", () => {
+    const { room } = makeRoom();
+    room.connect("host", "Sam");
+    room.connect("g1", "sam");
+    room.connect("g2", "Sam");
+    room.connect("g1", "sam");
+    expect(room.state().players.map((player) => player.name)).toEqual(["Sam", "sam 2", "Sam 3"]);
+  });
+
   it("abandons a room that stays empty past the grace period, but not one that refills", () => {
     const first = makeRoom();
     first.room.connect("host", "Hana");

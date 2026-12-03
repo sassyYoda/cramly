@@ -6,6 +6,7 @@ import { prisma } from "../src/lib/prisma.js";
 import type { RoomState } from "../src/services/quizEngine.js";
 import { clearRooms, flushRoomWrites } from "../src/services/roomManager.js";
 import { attachQuizSockets } from "../src/sockets/quiz.js";
+import request from "supertest";
 import { app, createDeck, resetDb, sampleCards, signupAgent } from "./helpers.js";
 
 let httpServer: HttpServer;
@@ -30,9 +31,9 @@ beforeEach(async () => {
   await resetDb();
 });
 
-async function openSocket(agent: Awaited<ReturnType<typeof signupAgent>>["agent"]) {
-  const { body } = await agent.get("/api/auth/socket-token");
-  const socket = connect(url, { auth: { token: body.token }, transports: ["websocket"], forceNew: true });
+async function openSocket(source: Awaited<ReturnType<typeof signupAgent>>["agent"] | string) {
+  const token = typeof source === "string" ? source : (await source.get("/api/auth/socket-token")).body.token;
+  const socket = connect(url, { auth: { token }, transports: ["websocket"], forceNew: true });
   sockets.push(socket);
   const states: RoomState[] = [];
   socket.on("room:state", (state: RoomState) => states.push(state));
@@ -171,5 +172,83 @@ describe("live quiz rooms", () => {
     expect(rejoined.you.choice).toBe(1);
     expect(rejoined.state.players.every((player: { connected: boolean }) => player.connected)).toBe(true);
     expect(rejoined.state.phase).toBe("question");
+  });
+
+  it("lets guests join with only a name, play, and appear in the saved results", async () => {
+    const host = await signupAgent("Host");
+    const { deck } = await createDeck(host.agent, sampleCards.slice(0, 2));
+    const { body } = await host.agent.post("/api/quiz/rooms").send({ deckId: deck.id, timeLimitSeconds: 10 });
+    const code: string = body.code;
+
+    expect((await request(app).get(`/api/quiz/rooms/${code}`)).status).toBe(200);
+    expect((await request(app).post("/api/quiz/rooms").send({ deckId: deck.id })).status).toBe(401);
+    expect((await request(app).post("/api/quiz/rooms/ZZZZZZ/guest").send({ name: "Zed" })).status).toBe(404);
+    expect((await request(app).post(`/api/quiz/rooms/${code}/guest`).send({ name: "   " })).status).toBe(400);
+    expect((await request(app).post(`/api/quiz/rooms/${code}/guest`).send({ name: "x".repeat(21) })).status).toBe(400);
+
+    const pass = await request(app).post(`/api/quiz/rooms/${code}/guest`).send({ name: "  Gia   Guest " });
+    expect(pass.status).toBe(201);
+    expect(pass.body.guest.name).toBe("Gia Guest");
+    expect(pass.body.guest.id).toMatch(/^guest_/);
+    expect((await request(app).get("/api/decks").set("Cookie", `cramly_token=${pass.body.token}`)).status).toBe(401);
+
+    const a = await openSocket(host.agent);
+    const g = await openSocket(pass.body.token);
+    await a.socket.emitWithAck("room:join", { code });
+    const joined = await g.socket.emitWithAck("room:join", { code });
+    expect(joined.ok).toBe(true);
+    expect(joined.you.userId).toBe(pass.body.guest.id);
+    expect((await g.socket.emitWithAck("quiz:start")).ok).toBe(false);
+
+    const other = await host.agent.post("/api/quiz/rooms").send({ deckId: deck.id });
+    expect((await g.socket.emitWithAck("room:join", { code: other.body.code })).ok).toBe(false);
+
+    await a.socket.emitWithAck("quiz:start");
+    for (let index = 0; index < 2; index += 1) {
+      const question = await g.waitFor((state) => state.phase === "question" && state.index === index);
+      const correct = question.question!.options.indexOf(answerFor(question.question!.text));
+      await g.socket.emitWithAck("quiz:answer", { index, choice: correct });
+      await a.socket.emitWithAck("quiz:answer", { index, choice: (correct + 1) % question.question!.options.length });
+      await a.waitFor((state) => state.phase === "reveal" && state.index === index);
+      await a.socket.emitWithAck("quiz:next");
+    }
+    const finished = await a.waitFor((state) => state.phase === "finished");
+    expect(finished.players.map((player) => [player.name, player.rank])).toEqual([
+      ["Gia Guest", 1],
+      ["Host", 2],
+    ]);
+
+    await flushRoomWrites();
+    const session = await prisma.quizSession.findFirstOrThrow({ where: { code }, include: { players: true } });
+    expect(session.status).toBe("FINISHED");
+    expect(session.players.map((player) => [player.name, player.userId === null]).sort()).toEqual([
+      ["Gia Guest", true],
+      ["Host", false],
+    ]);
+    const history = await host.agent.get("/api/quiz/history");
+    expect(history.body.quizzes[0]).toMatchObject({ rank: 2, playerCount: 2 });
+  });
+
+  it("lets the host remove a player from the room", async () => {
+    const host = await signupAgent("Host");
+    const { deck } = await createDeck(host.agent, sampleCards.slice(0, 2));
+    const { body } = await host.agent.post("/api/quiz/rooms").send({ deckId: deck.id });
+    const pass = await request(app).post(`/api/quiz/rooms/${body.code}/guest`).send({ name: "Rowdy" });
+
+    const a = await openSocket(host.agent);
+    const g = await openSocket(pass.body.token);
+    await a.socket.emitWithAck("room:join", { code: body.code });
+    await g.socket.emitWithAck("room:join", { code: body.code });
+    const kicked = new Promise<void>((resolve) => g.socket.once("room:kicked", () => resolve()));
+
+    expect((await g.socket.emitWithAck("room:kick", { userId: host.user.id })).ok).toBe(false);
+    expect(await a.socket.emitWithAck("room:kick", { userId: pass.body.guest.id })).toEqual({ ok: true });
+    await kicked;
+    const after = await a.waitFor((state) => state.players.length === 1);
+    expect(after.players[0]!.name).toBe("Host");
+    expect(await g.socket.emitWithAck("room:join", { code: body.code })).toEqual({
+      ok: false,
+      error: "The host removed you from this room",
+    });
   });
 });

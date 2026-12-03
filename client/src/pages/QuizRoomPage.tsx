@@ -1,21 +1,34 @@
-import { CheckIcon, CopyIcon, TrophyIcon, WifiOffIcon, XIcon } from "lucide-react";
-import { useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { CheckIcon, CopyIcon, Loader2Icon, TrophyIcon, WifiOffIcon, XIcon } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Leaderboard } from "@/components/Leaderboard";
 import { PageError, PageLoading } from "@/components/PageState";
+import { FormField } from "@/components/FormField";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/context/auth-context";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useQuizRoom } from "@/hooks/useQuizRoom";
+import { api, errorMessage } from "@/lib/api";
 import { ordinal, plural } from "@/lib/format";
+import { loadGuestPass, saveGuestPass, type GuestPass } from "@/lib/guest";
 import type { RoomState } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LETTERS = ["A", "B", "C", "D"];
 
-function Lobby({ state, isHost, meId, onStart }: { state: RoomState; isHost: boolean; meId?: string; onStart: () => void }) {
+interface LobbyProps {
+  state: RoomState;
+  isHost: boolean;
+  meId?: string;
+  onStart: () => void;
+  onKick: (userId: string) => void;
+}
+
+function Lobby({ state, isHost, meId, onStart, onKick }: LobbyProps) {
   const inviteUrl = `${window.location.origin}/quiz/${state.code}`;
 
   const copy = async (text: string, label: string) => {
@@ -29,14 +42,20 @@ function Lobby({ state, isHost, meId, onStart }: { state: RoomState; isHost: boo
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
-      <div className="rounded-xl border bg-card p-6 text-center">
-        <p className="text-sm text-muted-foreground">Room code</p>
+      <div className="flex flex-col items-center rounded-xl border bg-card p-6 text-center">
+        <p className="text-sm text-muted-foreground">
+          Join at <span className="font-medium text-foreground">{window.location.host}</span> with room code
+        </p>
         <p className="font-mono text-5xl font-semibold tracking-[0.2em]" aria-label={`Room code ${state.code.split("").join(" ")}`}>
           {state.code}
         </p>
         <p className="mt-2 text-muted-foreground">
           {state.deckTitle} · {plural(state.total, "question")} · {state.timeLimitMs / 1000}s each
         </p>
+        <div className="mt-4 rounded-lg bg-white p-3">
+          <QRCodeSVG value={inviteUrl} size={176} title={`QR code to join room ${state.code}`} />
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">Scan to join. No account needed.</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           <Button variant="outline" size="sm" onClick={() => copy(state.code, "Room code")}>
             <CopyIcon aria-hidden="true" />
@@ -52,7 +71,13 @@ function Lobby({ state, isHost, meId, onStart }: { state: RoomState; isHost: boo
         <h2 id="players-heading" className="text-lg font-semibold" aria-live="polite">
           {plural(state.players.length, "player")} in the room
         </h2>
-        <Leaderboard players={state.players} meId={meId} hostId={state.hostId} showScores={false} />
+        <Leaderboard
+          players={state.players}
+          meId={meId}
+          hostId={state.hostId}
+          showScores={false}
+          onKick={isHost ? onKick : undefined}
+        />
       </section>
       {isHost ? (
         <Button size="lg" onClick={onStart}>
@@ -216,7 +241,7 @@ function Question({ state, myChoice, meId, isHost, clockOffset, onAnswer, onNext
   );
 }
 
-function Results({ state, meId }: { state: RoomState; meId?: string }) {
+function Results({ state, meId, isGuest }: { state: RoomState; meId?: string; isGuest: boolean }) {
   const winners = state.players.filter((player) => player.rank === 1);
   const me = state.players.find((player) => player.userId === meId);
 
@@ -239,30 +264,104 @@ function Results({ state, meId }: { state: RoomState; meId?: string }) {
         </h2>
         <Leaderboard players={state.players} meId={meId} hostId={state.hostId} />
       </section>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button asChild>
-          <Link to="/dashboard">Back to dashboard</Link>
-        </Button>
-        <Button variant="outline" asChild>
-          <Link to="/quizzes">Quiz history</Link>
-        </Button>
-      </div>
+      {isGuest ? (
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p className="text-muted-foreground">Want to make your own decks and host a room?</p>
+          <Button asChild>
+            <Link to="/signup">Create a free account</Link>
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button asChild>
+            <Link to="/dashboard">Back to dashboard</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/quizzes">Quiz history</Link>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
 
-export function QuizRoomPage() {
-  const { code = "" } = useParams();
-  const { user } = useAuth();
-  const room = useQuizRoom(code.toUpperCase());
-  const { state } = room;
+function GuestJoin({ code, onJoined }: { code: string; onJoined: (pass: GuestPass) => void }) {
+  const location = useLocation();
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      setError("Enter a name so others can see you on the leaderboard");
+      return;
+    }
+    setJoining(true);
+    setError(null);
+    try {
+      const response = await api.post<{ token: string; guest: { id: string; name: string } }>(
+        `/quiz/rooms/${code}/guest`,
+        { name },
+        true,
+      );
+      const pass = { token: response.token, id: response.guest.id, name: response.guest.name };
+      saveGuestPass(code, pass);
+      onJoined(pass);
+    } catch (joinError) {
+      setError(errorMessage(joinError));
+      setJoining(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-sm flex-col gap-4 py-8">
+      <div className="text-center">
+        <p className="text-sm text-muted-foreground">Joining room</p>
+        <h1 className="font-mono text-4xl font-semibold tracking-[0.2em]">{code}</h1>
+      </div>
+      <form onSubmit={handleSubmit} className="grid gap-4 rounded-xl border bg-card p-4">
+        <FormField id="guest-name" label="Your name" error={error ?? undefined}>
+          <Input
+            id="guest-name"
+            value={name}
+            maxLength={20}
+            autoComplete="nickname"
+            autoFocus
+            onChange={(event) => setName(event.target.value)}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "guest-name-error" : undefined}
+          />
+        </FormField>
+        <Button type="submit" size="lg" disabled={joining}>
+          {joining && <Loader2Icon className="animate-spin" aria-hidden="true" />}
+          Join game
+        </Button>
+      </form>
+      <p className="text-center text-sm text-muted-foreground">
+        Have an account?{" "}
+        <Link
+          to="/login"
+          state={{ from: location.pathname }}
+          className="font-medium text-primary underline-offset-4 hover:underline"
+        >
+          Log in to play as yourself
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function Room({ code, guestToken }: { code: string; guestToken: string | null }) {
+  const room = useQuizRoom(code, guestToken);
+  const { state, meId } = room;
 
   if (room.status === "error") {
     return (
       <div className="flex flex-col items-center gap-2">
         <PageError message={room.error ?? "Could not join this room"} />
         <Button variant="outline" asChild>
-          <Link to="/dashboard">Back to dashboard</Link>
+          <Link to="/">Back to home</Link>
         </Button>
       </div>
     );
@@ -271,7 +370,7 @@ export function QuizRoomPage() {
     return <PageLoading label="Joining room" />;
   }
 
-  const isHost = state.hostId === user?.id;
+  const isHost = state.hostId === meId;
 
   return (
     <div className="flex flex-col gap-4">
@@ -281,19 +380,39 @@ export function QuizRoomPage() {
           Connection lost. Trying to reconnect and keep your score.
         </p>
       )}
-      {state.phase === "lobby" && <Lobby state={state} isHost={isHost} meId={user?.id} onStart={room.start} />}
+      {state.phase === "lobby" && (
+        <Lobby state={state} isHost={isHost} meId={meId} onStart={room.start} onKick={room.kick} />
+      )}
       {(state.phase === "question" || state.phase === "reveal") && (
         <Question
           state={state}
           myChoice={room.myChoice}
-          meId={user?.id}
+          meId={meId}
           isHost={isHost}
           clockOffset={room.clockOffset}
           onAnswer={(choice) => room.answer(state.index, choice)}
           onNext={room.next}
         />
       )}
-      {state.phase === "finished" && <Results state={state} meId={user?.id} />}
+      {state.phase === "finished" && <Results state={state} meId={meId} isGuest={guestToken !== null} />}
     </div>
   );
+}
+
+export function QuizRoomPage() {
+  const params = useParams();
+  const code = (params.code ?? "").toUpperCase();
+  const { user, loading } = useAuth();
+  const [guest, setGuest] = useState<GuestPass | null>(() => loadGuestPass(code));
+
+  if (loading) {
+    return <PageLoading />;
+  }
+  if (user) {
+    return <Room key={`user-${code}`} code={code} guestToken={null} />;
+  }
+  if (guest) {
+    return <Room key={`guest-${code}`} code={code} guestToken={guest.token} />;
+  }
+  return <GuestJoin code={code} onJoined={setGuest} />;
 }

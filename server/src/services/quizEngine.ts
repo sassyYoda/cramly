@@ -119,6 +119,7 @@ export class QuizRoom {
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
   private graceTimer: ReturnType<typeof setTimeout> | null = null;
   private joinCounter = 0;
+  private banned = new Set<string>();
   private callbacks: Pick<RoomOptions, "onChange" | "onStart" | "onFinish" | "onAbandon">;
 
   constructor(options: RoomOptions) {
@@ -135,6 +136,9 @@ export class QuizRoom {
   }
 
   connect(userId: string, name: string): ActionResult {
+    if (this.banned.has(userId)) {
+      return { ok: false, error: "The host removed you from this room" };
+    }
     let player = this.players.get(userId);
     if (!player) {
       if (this.phase === "finished") {
@@ -145,7 +149,7 @@ export class QuizRoom {
       }
       player = {
         userId,
-        name,
+        name: this.uniqueName(name),
         score: 0,
         correctCount: 0,
         connected: true,
@@ -156,7 +160,6 @@ export class QuizRoom {
       this.players.set(userId, player);
     }
     player.connected = true;
-    player.name = name;
     if (this.graceTimer) {
       clearTimeout(this.graceTimer);
       this.graceTimer = null;
@@ -216,6 +219,29 @@ export class QuizRoom {
     }
     this.answers.set(userId, { choice, at: now });
     if (this.everyoneAnswered()) {
+      this.closeQuestion();
+    } else {
+      this.changed();
+    }
+    return { ok: true };
+  }
+
+  kick(userId: string, targetId: string): ActionResult {
+    if (userId !== this.hostId) {
+      return { ok: false, error: "Only the host can remove players" };
+    }
+    if (targetId === userId) {
+      return { ok: false, error: "You cannot remove yourself" };
+    }
+    if (this.phase === "finished") {
+      return { ok: false, error: "The quiz has already ended" };
+    }
+    if (!this.players.delete(targetId)) {
+      return { ok: false, error: "That player is not in the room" };
+    }
+    this.answers.delete(targetId);
+    this.banned.add(targetId);
+    if (this.phase === "question" && this.everyoneAnswered()) {
       this.closeQuestion();
     } else {
       this.changed();
@@ -295,6 +321,18 @@ export class QuizRoom {
       clearTimeout(this.graceTimer);
       this.graceTimer = null;
     }
+  }
+
+  private uniqueName(name: string): string {
+    const taken = new Set([...this.players.values()].map((player) => player.name.toLowerCase()));
+    if (!taken.has(name.toLowerCase())) {
+      return name;
+    }
+    let suffix = 2;
+    while (taken.has(`${name} ${suffix}`.toLowerCase())) {
+      suffix += 1;
+    }
+    return `${name} ${suffix}`;
   }
 
   private connectedPlayers(): QuizPlayerState[] {

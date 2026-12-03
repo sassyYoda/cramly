@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, errorMessage } from "@/lib/api";
 
-export function JoinRoomForm() {
+export function JoinRoomForm({ label = "Join a quiz room" }: { label?: string }) {
   const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function JoinRoomForm() {
     setChecking(true);
     setError(null);
     try {
-      await api.get(`/quiz/rooms/${cleaned}`);
+      await api.get(`/quiz/rooms/${cleaned}`, true);
       navigate(`/quiz/${cleaned}`);
     } catch (joinError) {
       setError(errorMessage(joinError));
@@ -33,7 +33,7 @@ export function JoinRoomForm() {
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-1.5">
-      <Label htmlFor="room-code">Join a quiz room</Label>
+      <Label htmlFor="room-code">{label}</Label>
       <div className="flex gap-2">
         <Input
           id="room-code"

@@ -1,4 +1,5 @@
 import { isTest } from "../config/env.js";
+import { GUEST_PREFIX } from "../lib/jwt.js";
 import { prisma } from "../lib/prisma.js";
 import { createRoomCode } from "../lib/random.js";
 import { QuizRoom, type QuizCard, type RoomState } from "./quizEngine.js";
@@ -41,12 +42,12 @@ async function persistResults(room: QuizRoom): Promise<void> {
     prisma.quizPlayer.createMany({
       data: leaderboard.map((entry) => ({
         sessionId: room.sessionId,
-        userId: entry.userId,
+        userId: entry.userId.startsWith(GUEST_PREFIX) ? null : entry.userId,
+        name: entry.name,
         score: entry.score,
         correctCount: entry.correctCount,
         rank: entry.rank,
       })),
-      skipDuplicates: true,
     }),
   ]);
 }

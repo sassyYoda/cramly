@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
 import { clientOrigins } from "../config/env.js";
-import { AUTH_COOKIE, verifyToken } from "../lib/jwt.js";
+import { AUTH_COOKIE, verifyGuestToken, verifyToken, type GuestIdentity } from "../lib/jwt.js";
 import { prisma } from "../lib/prisma.js";
 import type { ActionResult, RoomState } from "../services/quizEngine.js";
 import { getRoom, setBroadcaster } from "../services/roomManager.js";
@@ -19,16 +19,19 @@ interface ClientEvents {
   "quiz:start": (ack?: (response: ActionResult) => void) => void;
   "quiz:answer": (payload: { index: number; choice: number }, ack?: (response: ActionResult) => void) => void;
   "quiz:next": (ack?: (response: ActionResult) => void) => void;
+  "room:kick": (payload: { userId: string }, ack?: (response: ActionResult) => void) => void;
 }
 
 interface ServerEvents {
   "room:state": (state: RoomState) => void;
+  "room:kicked": () => void;
 }
 
 interface SocketData {
   userId: string;
   name: string;
   code?: string;
+  guestCode?: string;
 }
 
 type QuizSocket = Socket<ClientEvents, ServerEvents, Record<string, never>, SocketData>;
@@ -49,13 +52,19 @@ function readCookie(header: string | undefined, name: string): string | null {
   return null;
 }
 
-function authenticate(socket: QuizSocket): string | null {
+function authenticate(socket: QuizSocket): { userId: string } | { guest: GuestIdentity } | null {
   const token = socket.handshake.auth?.token;
   if (typeof token === "string" && token) {
-    return verifyToken(token, "socket");
+    const userId = verifyToken(token, "socket");
+    if (userId) {
+      return { userId };
+    }
+    const guest = verifyGuestToken(token);
+    return guest ? { guest } : null;
   }
   const cookie = readCookie(socket.handshake.headers.cookie, AUTH_COOKIE);
-  return cookie ? verifyToken(cookie, "session") : null;
+  const userId = cookie ? verifyToken(cookie, "session") : null;
+  return userId ? { userId } : null;
 }
 
 function leaveRoom(socket: QuizSocket) {
@@ -86,8 +95,15 @@ export function attachQuizSockets(httpServer: HttpServer) {
 
   io.use(async (socket, next) => {
     try {
-      const userId = authenticate(socket);
-      const user = userId ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+      const identity = authenticate(socket);
+      if (identity && "guest" in identity) {
+        socket.data.userId = identity.guest.guestId;
+        socket.data.name = identity.guest.name;
+        socket.data.guestCode = identity.guest.code;
+        next();
+        return;
+      }
+      const user = identity ? await prisma.user.findUnique({ where: { id: identity.userId } }) : null;
       if (!user) {
         next(new Error("unauthorized"));
         return;
@@ -120,6 +136,10 @@ export function attachQuizSockets(httpServer: HttpServer) {
       const room = getRoom(code);
       if (!room) {
         respond({ ok: false, error: "No active room with that code" });
+        return;
+      }
+      if (socket.data.guestCode && socket.data.guestCode !== code) {
+        respond({ ok: false, error: "Your guest pass is for a different room" });
         return;
       }
       if (socket.data.code && socket.data.code !== code) {
@@ -155,6 +175,28 @@ export function attachQuizSockets(httpServer: HttpServer) {
 
     socket.on("quiz:next", (ack) => {
       withRoom(ack, (code) => getRoom(code)!.skip(socket.data.userId));
+    });
+
+    socket.on("room:kick", async (payload, ack) => {
+      const code = socket.data.code;
+      const room = code ? getRoom(code) : undefined;
+      const targetId = String(payload?.userId ?? "");
+      const result: ActionResult =
+        room && code ? room.kick(socket.data.userId, targetId) : { ok: false, error: "You are not in a room" };
+      if (result.ok && code) {
+        const members = await io.in(code).fetchSockets();
+        for (const member of members) {
+          if (member.data.userId === targetId) {
+            member.emit("room:kicked");
+            member.leave(code);
+            member.data.code = undefined;
+          }
+        }
+        presence.delete(presenceKey(code, targetId));
+      }
+      if (typeof ack === "function") {
+        ack(result);
+      }
     });
 
     socket.on("room:leave", () => leaveRoom(socket));
