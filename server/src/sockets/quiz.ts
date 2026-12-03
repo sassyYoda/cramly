@@ -20,6 +20,7 @@ interface ClientEvents {
   "quiz:answer": (payload: { index: number; choice: number }, ack?: (response: ActionResult) => void) => void;
   "quiz:next": (ack?: (response: ActionResult) => void) => void;
   "room:kick": (payload: { userId: string }, ack?: (response: ActionResult) => void) => void;
+  "quiz:end": (ack?: (response: ActionResult) => void) => void;
 }
 
 interface ServerEvents {
@@ -175,6 +176,10 @@ export function attachQuizSockets(httpServer: HttpServer) {
 
     socket.on("quiz:next", (ack) => {
       withRoom(ack, (code) => getRoom(code)!.skip(socket.data.userId));
+    });
+
+    socket.on("quiz:end", (ack) => {
+      withRoom(ack, (code) => getRoom(code)!.end(socket.data.userId));
     });
 
     socket.on("room:kick", async (payload, ack) => {

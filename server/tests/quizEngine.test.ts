@@ -226,6 +226,21 @@ describe("quiz room", () => {
     expect(room.hostId).toBe("p3");
   });
 
+  it("lets only the host end a running quiz early and keeps the scores", () => {
+    const { room } = makeRoom();
+    room.connect("host", "Hana");
+    room.connect("p2", "Pat");
+    expect(room.end("host").ok).toBe(false);
+    room.start("host");
+    room.answer("host", 0, 0);
+    expect(room.end("p2").ok).toBe(false);
+    expect(room.end("host")).toEqual({ ok: true });
+    expect(room.phase).toBe("finished");
+    expect(room.leaderboard()[0]).toMatchObject({ userId: "host", rank: 1 });
+    expect(room.leaderboard()[0]!.score).toBeGreaterThan(0);
+    expect(room.end("host").ok).toBe(false);
+  });
+
   it("gives host controls back to the room creator when they return", () => {
     const { room } = makeRoom();
     room.connect("host", "Hana");

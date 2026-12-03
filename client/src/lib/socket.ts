@@ -13,6 +13,7 @@ interface ClientEvents {
   "quiz:start": (ack: (response: ActionResult) => void) => void;
   "quiz:answer": (payload: { index: number; choice: number }, ack: (response: ActionResult) => void) => void;
   "quiz:next": (ack: (response: ActionResult) => void) => void;
+  "quiz:end": (ack: (response: ActionResult) => void) => void;
   "room:kick": (payload: { userId: string }, ack: (response: ActionResult) => void) => void;
 }
 

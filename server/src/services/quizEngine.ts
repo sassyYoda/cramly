@@ -262,6 +262,20 @@ export class QuizRoom {
     return { ok: true };
   }
 
+  end(userId: string): ActionResult {
+    if (userId !== this.hostId) {
+      return { ok: false, error: "Only the host can end the quiz" };
+    }
+    if (this.phase !== "question" && this.phase !== "reveal") {
+      return { ok: false, error: "There is no quiz running to end" };
+    }
+    if (this.phase === "question") {
+      this.closeQuestion();
+    }
+    this.finish();
+    return { ok: true };
+  }
+
   choiceFor(userId: string): number | null {
     return this.answers.get(userId)?.choice ?? null;
   }

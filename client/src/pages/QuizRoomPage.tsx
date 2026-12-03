@@ -100,9 +100,11 @@ interface QuestionProps {
   clockOffset: number;
   onAnswer: (choice: number) => void;
   onNext: () => void;
+  onEnd: () => void;
 }
 
-function Question({ state, myChoice, meId, isHost, clockOffset, onAnswer, onNext }: QuestionProps) {
+function Question({ state, myChoice, meId, isHost, clockOffset, onAnswer, onNext, onEnd }: QuestionProps) {
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
   const remaining = useCountdown(state.endsAt, clockOffset);
   const question = state.question;
   const revealing = state.phase === "reveal";
@@ -236,6 +238,26 @@ function Question({ state, myChoice, meId, isHost, clockOffset, onAnswer, onNext
           </div>
           <Leaderboard players={state.players} meId={meId} hostId={state.hostId} showGains />
         </section>
+      )}
+
+      {isHost && (
+        <div className="flex flex-wrap items-center justify-center gap-2 border-t pt-4">
+          {confirmingEnd ? (
+            <>
+              <span className="text-sm text-muted-foreground">End the quiz for everyone and show final results?</span>
+              <Button variant="destructive" size="sm" onClick={onEnd}>
+                End quiz now
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmingEnd(false)}>
+                Keep playing
+              </Button>
+            </>
+          ) : (
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirmingEnd(true)}>
+              End quiz early
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -392,6 +414,7 @@ function Room({ code, guestToken }: { code: string; guestToken: string | null })
           clockOffset={room.clockOffset}
           onAnswer={(choice) => room.answer(state.index, choice)}
           onNext={room.next}
+          onEnd={room.end}
         />
       )}
       {state.phase === "finished" && <Results state={state} meId={meId} isGuest={guestToken !== null} />}

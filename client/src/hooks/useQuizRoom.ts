@@ -101,6 +101,10 @@ export function useQuizRoom(code: string, guestToken: string | null) {
     socketRef.current?.emit("quiz:next", report);
   }, [report]);
 
+  const end = useCallback(() => {
+    socketRef.current?.emit("quiz:end", report);
+  }, [report]);
+
   const kick = useCallback(
     (userId: string) => {
       socketRef.current?.emit("room:kick", { userId }, report);
@@ -120,5 +124,5 @@ export function useQuizRoom(code: string, guestToken: string | null) {
     });
   }, []);
 
-  return { state, status, error, connected, myChoice, meId, clockOffset, start, next, answer, kick };
+  return { state, status, error, connected, myChoice, meId, clockOffset, start, next, end, answer, kick };
 }
